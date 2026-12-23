@@ -388,11 +388,14 @@ bool StepDisplayRow(int id, int step, Settings& s, char (&text)[64]) {
     game::Options& o = game::Opt();
     switch (id) {
         case kRenderResolution: {
-            // 20% to 200% in steps of 5
+            // 20% to 200% in steps of 5; 100% is the display's own height, the console's frame 1:1
             if (step) s.render_percent = uint32_t(StepRange(int(s.render_percent), 20, 200, 5, step));
             Mode out = Output();
-            std::snprintf(text, sizeof(text), "%u%% (%ux%u)", s.render_percent, out.width * s.render_percent / 100,
-                          out.height * s.render_percent / 100);
+            if (s.render_percent == 100)
+                std::snprintf(text, sizeof(text), "NATIVE (%ux%u)", out.width, out.height);
+            else
+                std::snprintf(text, sizeof(text), "%u%% (%ux%u)", s.render_percent,
+                              out.width * s.render_percent / 100, out.height * s.render_percent / 100);
             return true;
         }
         case kAspectRatio: {

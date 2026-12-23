@@ -38,13 +38,13 @@ struct Options {
     bool fog = true;    // the distance fog, native/vulkan.cpp draws without it when off
     // the cars' reflection, six more views: drawn every frame (0), every 2nd (1), every 4th (2) or off (3, a grey
     // cube read instead); src/game/game.cpp's ApplyGraphicsSwitches
-    uint32_t reflections = 2;  // mobile default: update the six-face car reflection every fourth frame
+    uint32_t reflections = 0;  // default: the console's own, every frame; a player steps it down for speed
     bool particles = true;    // tyre smoke, sparks and crash debris, the same
     bool shadows = true;      // the shadows under the cars, the same; the trees' and buildings', native/vulkan.cpp
     bool road_reflections = true;  // the wet road's reflection, the same
     bool rain = true;         // the falling rain, src/game/game.cpp
     bool rain_drops = true;   // the drops on the screen in the rain, the same
-    bool yellow_tint = false;  // the game's yellow colour grading, src/game/game.cpp greys it when off
+    bool yellow_tint = true;   // the game's yellow colour grading, on as the console shows it; off greys it
     bool night_mode = false;   // night time visual mod: nocturnal grading, headlights, dark sky, src/game/game.cpp
     bool music_restored = false;  // once: the music switches an earlier build saved at 0 given back, src/game/game.cpp
     bool shader_preload = false;  // native/vulkan.cpp makes earlier runs' shaders and pipelines at the start

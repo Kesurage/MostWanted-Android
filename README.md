@@ -67,7 +67,8 @@ Put your own songs (MP3, M4A/AAC, OGG, Opus, FLAC or WAV) in `/storage/emulated/
 
 ### This fork's changes
 - **No cheats**: every cheat is removed — the game's own cash, unlocks, traffic, police and nitrous are exactly as the console made them.
-- **UPSCALING: FSR** — the frame is rendered at the render resolution and shown at the display's with an edge-adaptive sharp upsample (FSR 1.0's EASU form) instead of a plain blit. Pair it with a lower RENDER RESOLUTION for playable speed with a crisp picture on weak GPUs (Helio G100 class).
+- **The console's own look by default.** The frame renders at the display's full height (shown as NATIVE in RENDER RESOLUTION), the game's yellow colour grading is on, car reflections update every frame and the six-way road reflections, bloom, fog, shadows, particles and rain run as the console ran them. Every one of them is still a setting if your phone can't hold 60 with them.
+- **UPSCALING: FSR** — the frame is rendered at the render resolution and shown at the display's with an edge-adaptive sharp upsample (FSR 1.0's EASU form) instead of a plain blit. On a weak GPU (Helio G100 class): RENDER RESOLUTION 50-67% + FSR on plays smooth and still looks sharp.
 - **ADAPTIVE RESOLUTION** (on by default): when the frame rate runs below 85% of the cap for two seconds, the render resolution steps down 10 points (never below 40%); when it holds above 95% for five seconds, it climbs back toward your own setting.
 - **Per-control opacity**: the layout editor's new A- and A+ buttons dim or brighten the picked control alone (any button, trigger, the wheel, the sticks), on top of the layout's overall opacity. Set the gas pedal faint and the nitrous bright, etc.
 - **Car select's next/previous**: WHITE is shown in the racing layout by default (the car select screens page on it), so you can walk the car list without a pad.

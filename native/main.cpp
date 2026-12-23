@@ -226,13 +226,14 @@ toml::table Table() {
     return t;
 }
 
-// a phone renders the console's frame at about 720p unless the settings say otherwise
-constexpr uint32_t kFirstRunRenderPercent = 67;
+// the console's own: the frame renders at the display's full height. A player who wants speed over sharpness
+// steps it down (or turns on ADAPTIVE RESOLUTION, which does it on its own when the frame rate falls short)
+constexpr uint32_t kFirstRunRenderPercent = 100;
 
 // the console's 60: what a title steps once a frame (menus, their key repeat, films) runs at the console's speed
 void PhoneFrameDefaults(Settings& s) {
     s.fps_cap = 60;
-    s.vsync = false;
+    s.vsync = true;  // the console's own smoothness: no tearing, and FIFO paces the presents on every driver
 }
 
 }  // namespace
