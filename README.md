@@ -65,8 +65,13 @@ Installed cars are listed in Mods Loader, each with a **Remove** button. The gam
 ### My Music
 Put your own songs (MP3, M4A/AAC, OGG, Opus, FLAC or WAV) in `/storage/emulated/0/MostWanted/music`; name them `Artist - Title`, and a subfolder becomes the album. The **MY MUSIC** tab of the gear's panel chooses what plays (My Music or the game's EA Trax), in order or at random, and for each song whether it plays in menus, races or both, and its place in the list. The songs follow the game's music volume sliders and show on the game's song banner.
 
-### Cheats
-On the gear's panel: infinite nitrous, infinite speedbreaker, max cash, no police, unlock all, no traffic and auto shift in drag races.
+### This fork's changes
+- **No cheats**: every cheat is removed — the game's own cash, unlocks, traffic, police and nitrous are exactly as the console made them.
+- **UPSCALING: FSR** — the frame is rendered at the render resolution and shown at the display's with an edge-adaptive sharp upsample (FSR 1.0's EASU form) instead of a plain blit. Pair it with a lower RENDER RESOLUTION for playable speed with a crisp picture on weak GPUs (Helio G100 class).
+- **ADAPTIVE RESOLUTION** (on by default): when the frame rate runs below 85% of the cap for two seconds, the render resolution steps down 10 points (never below 40%); when it holds above 95% for five seconds, it climbs back toward your own setting.
+- **Per-control opacity**: the layout editor's new A- and A+ buttons dim or brighten the picked control alone (any button, trigger, the wheel, the sticks), on top of the layout's overall opacity. Set the gas pedal faint and the nitrous bright, etc.
+- **Car select's next/previous**: WHITE is shown in the racing layout by default (the car select screens page on it), so you can walk the car list without a pad.
+- The update check follows this fork's releases.
 
 ## Status
 Tested on a Xiaomi Pad 7 (Snapdragon 7+ Gen 3): boot, the menus, the career intro and races play, about 60 FPS in a race.

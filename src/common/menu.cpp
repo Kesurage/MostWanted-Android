@@ -95,6 +95,8 @@ constexpr uint32_t kScreenFilters[] = {0, 1, 2, 3, 4, 5};
 const char* const kScreenFilterNames[] = {"OFF", "SHARPEN", "VIVID", "SCANLINES", "CRT", "HDR"};
 constexpr uint32_t kAntiAliasings[] = {game::kAaOff, game::kAaFxaa, game::kAaSsaa};
 const char* const kAntiAliasingNames[] = {"OFF", "FXAA", "SSAA 2X"};
+constexpr uint32_t kUpscalings[] = {0, 1};
+const char* const kUpscalingNames[] = {"OFF", "FSR (SHARP UPSCALE)"};
 // Options::reflections: how often the cars' reflection is drawn
 constexpr uint32_t kReflectionRates[] = {0, 1, 2, 3};
 const char* const kReflectionRateNames[] = {"FULL", "HALF", "QUARTER", "OFF"};
@@ -251,9 +253,8 @@ enum RowId { kRenderResolution, kMaxFps, kVsync, kFpsCounter, kAniso, kAudioOutp
              kGyroSensitivity, kTouchOpacity, kTouchSize, kTouchEdit, kCheckUpdates, kAspectRatio, kScreenFilter,
              kAntiAliasing, kFpsPosition, kFpsTemps, kStickMode, kBloom, kFog, kDonate, kGithub, kYoutube, kFpsUsage,
              kReflections, kParticles, kRain, kRainDrops, kShadows, kRoadReflections,
-             kCheatNos, kCheatSpeedbreaker, kCheatCash, kCheatNoPolice, kCheatUnlockAll,
-             kSkipMovies, kYellowTint, kNightMode, kMotionBlur, kShaderPreload, kCheatDragShift, kCheatNoTraffic,
-             kTexturePacks, kTextureResolution };
+             kSkipMovies, kYellowTint, kNightMode, kMotionBlur, kShaderPreload,
+             kTexturePacks, kTextureResolution, kUpscaling, kDynamicResolution };
 
 using rows::Kind;
 using rows::Row;
@@ -266,6 +267,7 @@ constexpr Row kGraphicsRows[] = {
     {Kind::Heading, -1, "PERFORMANCE"},
     {Kind::Value, kVsync, "VERTICAL SYNC"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
+    {Kind::Value, kDynamicResolution, "ADAPTIVE RESOLUTION"},
     {Kind::Value, kFpsCounter, "FPS COUNTER"},
     {Kind::Value, kFpsPosition, "FPS COUNTER POSITION"},
     {Kind::Value, kFpsUsage, "SHOW CPU / GPU USAGE"},
@@ -274,6 +276,7 @@ constexpr Row kGraphicsRows[] = {
     {Kind::Heading, -1, "QUALITY"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
     {Kind::Value, kAntiAliasing, "ANTI-ALIASING"},
+    {Kind::Value, kUpscaling, "UPSCALING"},
     {Kind::Value, kBloom, "BLOOM"},
     {Kind::Value, kFog, "FOG"},
     {Kind::Value, kReflections, "CAR REFLECTIONS"},
@@ -305,17 +308,6 @@ constexpr Row kGeneralRows[] = {
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Value, kSkipMovies, "SKIP MOVIES"},
-};
-
-// the panel's alone: the game's options menu (src/game/options_menu.cpp) shows no section of it
-constexpr Row kCheatRows[] = {
-    {Kind::Value, kCheatNos, "INFINITE NITROUS"},
-    {Kind::Value, kCheatSpeedbreaker, "INFINITE SPEEDBREAKER"},
-    {Kind::Value, kCheatCash, "MAX CASH"},
-    {Kind::Value, kCheatNoPolice, "NO POLICE"},
-    {Kind::Value, kCheatUnlockAll, "UNLOCK ALL"},
-    {Kind::Value, kCheatNoTraffic, "NO TRAFFIC"},
-    {Kind::Value, kCheatDragShift, "AUTO SHIFT IN DRAG"},
 };
 
 // the credits' names, an info row's id; as they are, untranslated
@@ -385,13 +377,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kMotionBlur: return &o.motion_blur;
         case kTexturePacks: return &o.texture_packs;
         case kShaderPreload: return &o.shader_preload;
-        case kCheatNos: return &o.cheat_nos;
-        case kCheatSpeedbreaker: return &o.cheat_speedbreaker;
-        case kCheatCash: return &o.cheat_cash;
-        case kCheatNoPolice: return &o.cheat_no_police;
-        case kCheatUnlockAll: return &o.cheat_unlock_all;
-        case kCheatDragShift: return &o.cheat_drag_shift;
-        case kCheatNoTraffic: return &o.cheat_no_traffic;
+        case kDynamicResolution: return &o.dynamic_resolution;
         case kSkipMovies: return &o.skip_movies;
         default: return nullptr;
     }
@@ -443,6 +429,9 @@ bool StepGraphicsRow(int id, int step, Settings& s, char (&text)[64]) {
             return true;
         case kAntiAliasing:
             std::snprintf(text, sizeof(text), "%s", kAntiAliasingNames[StepTable(kAntiAliasings, o.anti_aliasing, step)]);
+            return true;
+        case kUpscaling:
+            std::snprintf(text, sizeof(text), "%s", kUpscalingNames[StepTable(kUpscalings, o.upscaling, step)]);
             return true;
         case kScreenFilter:
             std::snprintf(text, sizeof(text), "%s", kScreenFilterNames[StepTable(kScreenFilters, o.screen_filter, step)]);
@@ -536,30 +525,17 @@ std::string KeyText(std::string keys) {
 }
 
 // as options_menu.cpp's captions
-const char* const kPages[] = {"GRAPHICS", "TOUCH CONTROLS", "GENERAL", "KEYBOARD", "CONTROLLER", "CREDITS", "CHEATS"};
+const char* const kPages[] = {"GRAPHICS", "TOUCH CONTROLS", "GENERAL", "KEYBOARD", "CONTROLLER", "CREDITS"};
 constexpr int kSettingsPage = 0;
 constexpr int kTouchPage = 1;
 constexpr int kGeneralPage = 2;
 constexpr int kKeyboardPage = 3;
 constexpr int kControllerPage = 4;
 constexpr int kCreditsPage = 5;
-constexpr int kCheatsPage = 6;
 
 void RestoreDefaults(int page) {
     if (page == kCreditsPage) return;  // nothing to reset
     game::Options& o = game::Opt();
-    if (page == kCheatsPage) {
-        game::Options none;
-        o.cheat_nos = none.cheat_nos;
-        o.cheat_speedbreaker = none.cheat_speedbreaker;
-        o.cheat_cash = none.cheat_cash;
-        o.cheat_no_police = none.cheat_no_police;
-        o.cheat_unlock_all = none.cheat_unlock_all;
-        o.cheat_drag_shift = none.cheat_drag_shift;
-        o.cheat_no_traffic = none.cheat_no_traffic;
-        Changed();
-        return;
-    }
     if (page == kKeyboardPage) {
         input::ResetBindings();
         return;
@@ -588,8 +564,8 @@ std::atomic<int> g_pad_capture{-1};
 bool g_pad_capture_armed = false;
 std::chrono::steady_clock::time_point g_pad_capture_since;
 constexpr std::chrono::seconds kPadCaptureTimeout{5};
-// the panel shows the cheats alone; the settings are the game's own options menu (src/game/options_menu.cpp)
-constexpr int g_page = kCheatsPage;
+// the panel opens on the graphics settings; the game's own options menu (src/game/options_menu.cpp) has them too
+constexpr int g_page = kSettingsPage;
 // the action's key and its alternate as their boxes show them, the alternate blank when there is none
 std::vector<std::string> KeyBoxes(size_t action) {
     std::string keys = input::Binding(action);
@@ -786,7 +762,7 @@ void DrawTitle(float em) {
         if (open) ImGui::PopStyleColor();
         return pressed;
     };
-    if (tab(Ui("CHEATS").c_str(), !g_music_tab)) g_music_tab = false;
+    if (tab(Ui("SETTINGS").c_str(), !g_music_tab)) g_music_tab = false;
     ImGui::SameLine();
     if (tab("MY MUSIC", g_music_tab)) g_music_tab = true;
 }
@@ -909,12 +885,13 @@ void DrawPanel() {
     ImGui::PopStyleColor(int(std::size(kPanelColors)));
 }
 
-// the window's display's refresh rate, 0 when unreadable
+// the window's display's refresh rate, 0 when unreadable (app::RefreshRate is the float form)
 uint32_t RefreshRate() {
     SDL_Window* w = static_cast<SDL_Window*>(Window());
     const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(w ? SDL_GetDisplayForWindow(w) : SDL_GetPrimaryDisplay());
     return m && m->refresh_rate > 1 ? uint32_t(std::lround(m->refresh_rate)) : 0;
 }
+
 
 // as app::Pace, at this cap
 void PaceAt(uint32_t cap) {
@@ -941,7 +918,7 @@ void PaceFrame() {
     }
     // a few under, so a variable refresh display stays in its range and vsync never waits a whole refresh
     constexpr uint32_t kRefreshMargin = 3;
-    uint32_t rate = RefreshRate();
+    uint32_t rate = uint32_t(app::RefreshRate());
     PaceAt(rate > kRefreshMargin ? rate - kRefreshMargin : 0);
 }
 
@@ -965,10 +942,6 @@ const rows::Row* rows::Page(int page, size_t* count) {
     if (page == kCreditsPage) {
         *count = std::size(kCreditRows);
         return kCreditRows;
-    }
-    if (page == kCheatsPage) {
-        *count = std::size(kCheatRows);
-        return kCheatRows;
     }
     // TEXTURE PACKS and TEXTURE RESOLUTION, the last two, only with a pack installed (read at boot, as the packs are)
     static_assert(kGraphicsRows[std::size(kGraphicsRows) - 2].id == kTexturePacks &&

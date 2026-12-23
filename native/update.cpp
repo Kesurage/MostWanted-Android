@@ -25,7 +25,7 @@ static void CallActivity(const char* name) {
 
 void CheckForUpdates() { CallActivity("checkForUpdates"); }
 #else
-void CheckForUpdates() { SDL_OpenURL("https://github.com/RanggaCasper/MostWanted-Android/releases/latest"); }
+void CheckForUpdates() { SDL_OpenURL("https://github.com/Kesurage/MostWanted-Android/releases/latest"); }
 #endif
 
 }  // namespace host

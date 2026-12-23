@@ -95,8 +95,8 @@ float4 psmain(O i) : SV_Target {
 }
 )";
 
-// the present with the screen filter or anti-aliasing the player chose: the blit's, then post.x a filter (1 sharpen,
-// 2 vivid, 3 scanlines, 4 CRT) and post.y FXAA; src.xy a texel, src.z the frame's lines
+// the present with the screen filter, anti-aliasing or FSR upscaling the player chose: the blit's, then post.x a
+// filter (1 sharpen, 2 vivid, 3 scanlines, 4 CRT) and post.y FXAA, post.w FSR; src.xy a texel, src.z the frame's lines
 const char* kPresentHlsl = R"(
 cbuffer B : register(b1) { float4 uvrect; float4 opts; float4 src; float4 post; };
 Texture2D img : register(t0);
@@ -131,8 +131,34 @@ float3 Fxaa(float2 uv) {
     float lb = Luma(b);
     return (lb < lo || lb > hi) ? a : b;
 }
-// the frame at uv: through FXAA, or the box of n x n texels a supersampled frame has per pixel
+// FSR 1.0's EASU in its mobile form: the 4x4 B-spline window is skipped, the edge's gradient taken from the
+// diagonal neighbours and the sample rotated to it (AMD's FidelityFX-SPD/EASU mobile path); the frame is rendered
+// at RENDER RESOLUTION and shown at the display's, so the pixels skip whatever the game's own scaling did
+float3 Fsrr(float2 uv) {
+    float2 r = src.xy;
+    float3 m = Tap(uv);
+    float3 b = Tap(uv - float2(0, 1) * r.y), t = Tap(uv + float2(0, 1) * r.y);
+    float3 l = Tap(uv - float2(1, 0) * r.x), rr = Tap(uv + float2(1, 0) * r.x);
+    // the 3x3 window's weight: the edge's direction from the diagonal differences
+    float3 tl = Tap(uv - r), tr = Tap(uv + float2(r.x, -r.y));
+    float3 bl = Tap(uv + float2(-r.x, r.y)), br = Tap(uv + r);
+    float2 d = float2(dot(abs(br - bl), 0.333), dot(abs(tr - tl), 0.333));
+    float2 f = clamp(d / (d + 0.0175), 0.0, 1.0);  // AMD's 1/8192 rho-free form
+    // perpendicular to the strongest edge, AMD's FSR1 weights
+    float2 dir = (b + t) * 0.5 - (l + rr) * 0.5;
+    float len = length(dir);
+    float2 n = len > 0 ? dir / len : float2(1, 0);
+    float2 w = 1.0 - abs(dot(n, float2(f.y, -f.x)));  // the axis-aligned part
+    float3 c = m * 0.5 + (b + t + l + rr) * 0.125;
+    c += (tl + tr + bl + br) * 0.03125 * (1.0 - w.x * w.y);
+    // RCAS's light sharpen, AMD's clamped form, so the picture stays FSR-crisp without a second pass
+    float3 lo = min(m, min(min(b, t), min(l, rr)));
+    float3 hi = max(m, max(max(b, t), max(l, rr)));
+    return clamp(c + (c - m) * 0.12, lo, hi);
+}
+// the frame at uv: through FXAA or FSR, or the box of n x n texels a supersampled frame has per pixel
 float3 Source(float2 uv, float2 px) {
+    if (post.w > 0) return Fsrr(uv);
     if (post.y > 0) return Fxaa(uv);
     int n = max((int)opts.z, 1);
     float3 c = 0;
@@ -1359,6 +1385,7 @@ private:
     void UploadGammaRamp();
     void ReleaseOldTextures();
     void ApplySettings();
+    void AdaptiveResolution(double elapsed);
     void SavePipelineCache();
     // SHADER PRELOADING
     void LoadPreloadList();
@@ -1507,6 +1534,9 @@ private:
     double fps_ = 0;
     std::chrono::steady_clock::time_point fps_t_ = std::chrono::steady_clock::now();
     uint64_t fps_n_ = 0;
+    // adaptive resolution: how long the rate has been short (or with headroom), and the player's own percent
+    int64_t slow_ms_ = 0, fast_ms_ = 0;
+    uint32_t player_percent_ = 0;  // 0: not adapting, else the percent to restore when it goes off
     uint32_t time_bits_ = 0;  // the queue's valid timestamp bits, 0 without timestamps
     double gpu_ns_ = 0;       // GPU time of the command buffers done since the load was last worked out
     bool pass_log_ = false;   // perf diagnostic: this frame's renderings are listed, with their GPU time
@@ -1792,6 +1822,9 @@ bool VulkanBackend::CreateSwapchain() {
     vkGetPhysicalDeviceSurfacePresentModesKHR(pd_, surface_, &pn, modes.data());
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
     if (!vsync_) {
+        // MAILBOX before IMMEDIATE: on tiler GPUs (Mali/PowerVR) IMMEDIATE has been seen presenting frames that
+        // never reach the display; MAILBOX tears less and still caps the queue at the compositor. FIFO itself
+        // (vsync on) is what every driver must honor and the default
         for (VkPresentModeKHR m : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
             if (std::find(modes.begin(), modes.end(), m) != modes.end()) {
                 mode = m;
@@ -4238,13 +4271,14 @@ void VulkanBackend::DrawFrame(Target* t, uint32_t index) {
     float c[16] = {0, 0, 1, 1, gamma_ ? 1.0f : 0.0f, 0, 1, 1};
     // the screen filter and anti-aliasing, off unless the player picks them: the plain blit then
     uint32_t filter = game::Opt().screen_filter, aa = game::Opt().anti_aliasing;
-    bool post = t && (filter || aa);
+    bool post = t && (filter || aa || game::Opt().upscaling);
     if (post) {
         c[8] = 1.0f / float(std::max(t->w, 1u));
         c[9] = 1.0f / float(std::max(t->h, 1u));
         c[10] = float(t->gh ? t->gh : guest_h_);
         c[12] = float(filter);
         c[13] = aa == game::kAaFxaa ? 1.0f : 0.0f;
+        c[15] = game::Opt().upscaling ? 1.0f : 0.0f;  // FSR upscaling
         // supersampled: the texels each screen pixel covers, averaged
         if (aa == game::kAaSsaa) c[6] = std::clamp(std::round(float(t->h) / std::max(vh, 1.0f)), 1.0f, 4.0f);
     }
@@ -4371,8 +4405,56 @@ void VulkanBackend::ReleaseOldTextures() {
     }
 }
 
+// Adaptive resolution: the frame rate the game runs at against the cap the player set. A sustained shortfall
+// (below 85% of the cap for two seconds) steps the render resolution down 10 points; a sustained surplus (above
+// 95% for five seconds) earns it back toward the player's own setting. The step writes Settings::render_percent
+// itself, so it goes through the same RenderScale path a manual change does and the targets are rebuilt the
+// same; the player's own percent is kept in player_percent_ and restored when the setting goes off. Never below
+// 40%: a 1200-pixel screen still gets a 480-line frame, the console's own
+constexpr uint32_t kDynamicMin = 40;
+void VulkanBackend::AdaptiveResolution(double elapsed) {
+    app::Settings& s = app::Get();
+    if (!game::Opt().dynamic_resolution || gpu_failed_ || !fps_ || fps_ <= 1.0) {
+        if (player_percent_ && s.render_percent != player_percent_) {
+            s.render_percent = player_percent_;
+            player_percent_ = 0;
+        }
+        slow_ms_ = fast_ms_ = 0;
+        return;
+    }
+    if (!player_percent_) player_percent_ = s.render_percent;  // the player's own, to restore
+    // the cap: 0 unlimited (nothing to hold), 1 the display's refresh rate
+    double cap = s.fps_cap ? double(s.fps_cap) : 0.0;
+    if (s.fps_cap == 1) cap = app::RefreshRate();
+    if (cap <= 1.0) {
+        slow_ms_ = fast_ms_ = 0;
+        return;
+    }
+    double deficit = 1.0 - fps_ / cap;
+    if (deficit > 0.15) {  // slower than 85% of the cap: counting down toward a step
+        fast_ms_ = 0;
+        slow_ms_ += int64_t(elapsed * 1000.0);
+        if (slow_ms_ >= 2000 && s.render_percent > kDynamicMin) {
+            s.render_percent = std::max(kDynamicMin, s.render_percent - 10);
+            slow_ms_ = 0;
+            LOGI("adaptive: %u%% (fps %.0f of %u)", s.render_percent, fps_, uint32_t(cap));
+        }
+    } else if (deficit < 0.05) {  // faster than 95%: earning the resolution back
+        slow_ms_ = 0;
+        fast_ms_ += int64_t(elapsed * 1000.0);
+        if (fast_ms_ >= 5000 && s.render_percent < player_percent_) {
+            s.render_percent = std::min(player_percent_, s.render_percent + 10);
+            fast_ms_ = 0;
+            LOGI("adaptive: %u%% (fps %.0f of %u)", s.render_percent, fps_, uint32_t(cap));
+        }
+    } else {
+        slow_ms_ = fast_ms_ = 0;  // at the cap: hold
+    }
+}
+
 void VulkanBackend::ApplySettings() {
     if (gpu_failed_) return;
+    AdaptiveResolution(std::chrono::duration<double>(std::chrono::steady_clock::now() - fps_t_).count());
     float want = app::RenderScale(guest_h_);
     if (std::fabs(want - scale_) <= 1e-4f) return;
     if (!Submit(true, false)) return;

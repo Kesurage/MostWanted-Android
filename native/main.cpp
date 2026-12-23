@@ -177,12 +177,6 @@ app::Mode ScreenMode() {
     return {std::max(w, h), std::min(w, h)};
 }
 
-float RefreshRate() {
-    SDL_DisplayID d = g_window ? SDL_GetDisplayForWindow(g_window) : SDL_GetPrimaryDisplay();
-    const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(d);
-    return m && m->refresh_rate > 1 ? m->refresh_rate : 60.0f;
-}
-
 }  // namespace
 
 namespace host {
@@ -316,6 +310,12 @@ Mode Desktop() { return ScreenMode(); }
 Mode Output() {
     // the window is the screen: the resolution setting is the screen's own
     return Desktop();
+}
+
+float RefreshRate() {
+    SDL_DisplayID d = g_window ? SDL_GetDisplayForWindow(g_window) : SDL_GetPrimaryDisplay();
+    const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(d);
+    return m && m->refresh_rate > 1 ? m->refresh_rate : 60.0f;
 }
 
 bool Widescreen() {

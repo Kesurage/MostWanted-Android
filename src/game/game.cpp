@@ -167,41 +167,10 @@ void ApplyGraphicsSwitches() {
     if (g_headlights_clear_frames > 0) --g_headlights_clear_frames;
 }
 
-// Cheats:
-// - the nitrous' drain (0x1E6A9A, an engine's NOS, [engine + 0xFC], less the flow) is 0 while the byte at 0x49A61C is
-//   set, and the speedbreaker's (0x20E663, LocalPlayer +0x84 less the time) while the one at 0x4B9694 is: debug
-//   switches the game reads there alone and never writes, 0 on the disc. Every car's nitrous, the racers' too
-// - the career's cash is CareerSettings::CurrentCash, [[0x48EDD4] + 0x10] + 0xB4: the FEDatabase's first profile, as
-//   the CASH_DATA string prints it (0x0F5425)
-// - the cop manager ([0x494E40], ICopMgr at AICopManager +0x54) spawns no cop and starts no pursuit while its byte at
-//   +0x60 is set (VehicleSpawningEnabled, 0x01A370): what the scripts' NoNewPursuitsOrCops sets (0x0130E0). The game
-//   clears it again on a reset (0x01A9CD), so it is set at each present; off gives back the value it had
-// - UnlockAllThings, the byte at 0x493D00 (SkipFE at 0x493C40 + 0xC0, as on the PC), is or'ed into every unlock test
-//   (cars, parts, races: 0x12C0E0, 0x13B2DB, ...). The game sets it itself for a mode of its menus (0x1049FA), so off
-//   gives back the value it had too
-constexpr uint32_t kInfiniteNos = 0x49A61C, kInfiniteSpeedbreaker = 0x4B9694;
-constexpr uint32_t kFeDatabase = 0x48EDD4, kProfileCash = 0xB4, kCheatCash = 9999999;
-constexpr uint32_t kCopManager = 0x494E40, kNoNewCops = 0x60;
-constexpr uint32_t kUnlockAllThings = 0x493D00;
-
-// a game byte a cheat holds at 1 while on, given back as it was when it goes off or its object is made again
-struct HeldByte {
-    uint32_t held = 0;
-    uint8_t before = 0;
-    void Apply(bool on, uint32_t addr) {
-        if (held && held != addr) held = 0;
-        if (on && addr) {
-            if (!held) {
-                held = addr;
-                before = kernel::G<uint8_t>(addr);
-            }
-            kernel::G<uint8_t>(addr) = 1;
-        } else if (held) {
-            kernel::G<uint8_t>(held) = before;
-            held = 0;
-        }
-    }
-};
+// Cheats: removed from this fork. The original held debug bytes (nitrous
+// 0x49A61C, speedbreaker 0x4B9694), wrote the career's cash and the cop
+// manager's spawn byte, and or'ed UnlockAllThings (0x493D00) into the
+// unlock tests. The game's own values are left as it writes them.
 
 // the game's fonts are Latin-1
 static std::string MusicLatin1(const std::string& text) {
@@ -338,21 +307,6 @@ void MusicFrame(X86Context& ctx) {
         ctx.eax = saved[0], ctx.ecx = saved[1], ctx.edx = saved[2], ctx.ebx = saved[3], ctx.esi = saved[4], ctx.edi = saved[5],
         ctx.ebp = saved[6];
     }
-}
-
-void ApplyCheats() {
-    const Options& o = Opt();
-    kernel::G<uint8_t>(kInfiniteNos) = o.cheat_nos ? 1 : 0;
-    kernel::G<uint8_t>(kInfiniteSpeedbreaker) = o.cheat_speedbreaker ? 1 : 0;
-    if (o.cheat_cash) {
-        uint32_t db = kernel::R32(kFeDatabase);
-        uint32_t profile = db && mem::IsCommitted(db + 0x10) ? kernel::R32(db + 0x10) : 0;
-        if (profile && mem::IsCommitted(profile + kProfileCash)) kernel::W32(profile + kProfileCash, kCheatCash);
-    }
-    static HeldByte no_cops, unlock_all;
-    uint32_t mgr = kernel::R32(kCopManager);
-    no_cops.Apply(o.cheat_no_police, mgr && mem::IsCommitted(mgr + kNoNewCops) ? mgr + kNoNewCops : 0);
-    unlock_all.Apply(o.cheat_unlock_all, kUnlockAllThings);
 }
 
 // The movies' screens skip on A or START: FEAnyMovie (0x116230, the FE's and the story's), InGameAnyMovie (0x131A30)
@@ -580,148 +534,9 @@ X86_FUNC(sub_00087A40) {
     ctx.eax = result;
 }
 
-// AUTO SHIFT IN DRAG: the player's transmission (ITransmission, 0x11FB0, found as RESET finds IResetable) is
-// EngineDragster's (its interface at +0x50, vtable 0x3E3560) in a drag race. Its shift potential (+0x18C, the drag
-// HUD's shift state, 0x2108C0) stayed 0 through a whole race, and the HUD's update was not called in every race, so the
-// cheat watches the engine itself: the rpm (+0x184, IEngine's 0x1F3890) against the redline ([+0x150] + 0x58,
-// 0x1F38C0), the gear (+0x88: 0 reverse, 1 neutral, 2 first) and the clutch's state (+0x19C, 0 engaged), and shifts with
-// the transmission's own Shift (vtable +0xC, 0x1FDF50, thiscall, the gear; 0x1F3F70 checks it against the top gear).
-// Once a gear, again if the gear has not changed a while later. EngineDragster stays: the races' EngineRacer in its
-// place broke the drag race's sound as it loaded (0x8AC00 on a stream that was not there)
-namespace {
-constexpr uint32_t kITransmission = 0x11FB0, kDragTransmissionVtable = 0x3E3560, kTransmissionShift = 0xC;
-constexpr uint32_t kEngineFromTransmission = 0x50;
-constexpr uint32_t kEngineRpm = 0x184, kEngineInfo = 0x150, kInfoRedline = 0x58, kEngineGear = 0x88;
-constexpr uint32_t kEngineClutch = 0x19C;
-constexpr uint32_t kFirstGear = 2;
-constexpr float kShiftAt = 0.97f;  // of the redline: a perfect shift; sitting on it blows a drag car's engine
-constexpr uint64_t kShiftRetryMs = 600;
-
-uint64_t SteadyMs() {
-    using namespace std::chrono;
-    return uint64_t(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-}
-
-float GuestF32(uint32_t va) {
-    uint32_t v = kernel::R32(va);
-    float f;
-    std::memcpy(&f, &v, sizeof(f));
-    return f;
-}
-}  // namespace
-
-namespace game {
-void DragShiftFrame(X86Context& ctx) {
-    if (!Opt().cheat_drag_shift || !Racing()) return;
-    uint32_t list = kernel::R32(kPlayers);
-    uint32_t player = kernel::R32(kPlayerCount) && list ? kernel::R32(list) : 0;
-    uint32_t object = player ? kernel::R32(player + 4) : 0;
-    if (!object) return;
-    struct Restore {
-        X86Context& destination;
-        X86Context saved;
-        ~Restore() { destination = saved; }
-    } restore{ctx, ctx};
-    ctx.ecx = object;
-    uint32_t transmission = kernel::CallGuest(ctx, kFindInterface, {kITransmission});
-    if (!transmission || kernel::R32(transmission) != kDragTransmissionVtable) return;
-    uint32_t engine = transmission - kEngineFromTransmission;
-    uint32_t info = kernel::R32(engine + kEngineInfo);
-    if (!mem::IsCommitted(info + kInfoRedline)) return;
-    static uint32_t last_gear = ~0u;
-    static uint64_t sent_ms = 0;
-    uint32_t gear = kernel::R32(engine + kEngineGear);
-    float rpm = GuestF32(engine + kEngineRpm), redline = GuestF32(info + kInfoRedline);
-    uint64_t now = SteadyMs();
-    if (gear != last_gear) {
-        LOGI("drag shift: gear %u, rpm %.0f, redline %.0f", gear, rpm, redline);
-        last_gear = gear;
-        sent_ms = 0;
-    }
-    if (gear < kFirstGear || kernel::R32(engine + kEngineClutch) != 0) return;
-    if (!(redline > 0) || rpm < redline * kShiftAt) return;
-    if (sent_ms && now - sent_ms < kShiftRetryMs) return;
-    sent_ms = now;
-    ctx.ecx = transmission;
-    uint32_t done = kernel::CallGuest(ctx, kernel::R32(kDragTransmissionVtable + kTransmissionShift), {gear + 1}) & 0xFF;
-    LOGI("drag shift: up from gear %u, rpm %.0f: %s", gear, rpm, done ? "shifted" : "refused");
-}
-}  // namespace game
-
-// NO TRAFFIC: AITrafficManager's update (0x35A50, thiscall, the time step) spawns traffic only while the density
-// 0x22CC0 gives (cdecl, a float on the x87 stack) is above 0. The game gives 0 itself in a pursuit; with the cheat on
-// it is always 0. The cars already about (switched on in a race) are let go as the update lets go of the ones it no
-// longer keeps (0x35B41): each active car in its list (+0x94, a ring of nodes, the car at +8; IsActive vtable +0x88)
-// has its AI (vtable +0xAC) told to leave (vtable +0x8C)
-namespace {
-constexpr uint32_t kTrafficCars = 0x94, kNodeCar = 8;
-constexpr uint32_t kCarIsActive = 0x88, kCarAi = 0xAC, kAiLeave = 0x8C;
-uint32_t VCall(X86Context& ctx, uint32_t self, uint32_t slot) {
-    ctx.ecx = self;
-    return kernel::CallGuest(ctx, kernel::R32(kernel::R32(self) + slot), {});
-}
-}  // namespace
-
-X86_EXTERN_FUNC(__imp__sub_00022CC0);
-X86_FUNC(sub_00022CC0) {
-    __imp__sub_00022CC0(ctx, base);
-    if (game::Opt().cheat_no_traffic) X87_ST(0) = 0.0;
-}
-
-X86_EXTERN_FUNC(__imp__sub_00035A50);
-X86_FUNC(sub_00035A50) {
-    uint32_t manager = ctx.ecx;
-    __imp__sub_00035A50(ctx, base);
-    if (!game::Opt().cheat_no_traffic) return;
-    struct Restore {
-        X86Context& destination;
-        X86Context saved;
-        ~Restore() { destination = saved; }
-    } restore{ctx, ctx};
-    uint32_t head = kernel::R32(manager + kTrafficCars);
-    if (!head) return;
-    int released = 0;
-    for (uint32_t node = kernel::R32(head); node && node != head; node = kernel::R32(node)) {
-        uint32_t car = kernel::R32(node + kNodeCar);
-        if (!car || !(VCall(ctx, car, kCarIsActive) & 0xFF)) continue;
-        if (uint32_t ai = VCall(ctx, car, kCarAi)) {
-            VCall(ctx, ai, kAiLeave);
-            released++;
-        }
-    }
-    if (released) LOGI("no traffic: %d cars let go", released);
-}
-
-// The drag races' traffic is not the manager's: a script activity spawns it a car at a time as the race goes on
-// (0x181120, thiscall, no arguments, true once done; its state at +0x4C, 1 until the car is made). In state 1 it reads
-// the car's model from its attributes (+4, 0x490A0 with the key 0xF833C06F and 0, the string at the answer) and gives
-// the car traffic's AI, or a cop's for "copmidsize" (0x18117D). With the cheat on a car that is not a cop is never
-// made: the activity stays in state 1, which the race does not wait on (its cars came seconds into the race)
-namespace {
-constexpr uint32_t kSpawnState = 0x4C, kSpawnAttributes = 4, kAttribute = 0x490A0, kModelKey = 0xF833C06F;
-constexpr uint8_t kSpawnMaking = 1;
-}  // namespace
-
-X86_EXTERN_FUNC(__imp__sub_00181120);
-X86_FUNC(sub_00181120) {
-    uint32_t spawner = ctx.ecx;
-    uint8_t state = *static_cast<const uint8_t*>(kernel::HostPtr(spawner + kSpawnState));
-    if (game::Opt().cheat_no_traffic && state == kSpawnMaking) {
-        X86Context saved = ctx;
-        ctx.ecx = spawner + kSpawnAttributes;
-        uint32_t model = kernel::CallGuest(ctx, kAttribute, {kModelKey, 0});
-        ctx = saved;
-        const char* name = model && mem::IsCommitted(model) && kernel::R32(model)
-                               ? static_cast<const char*>(kernel::HostPtr(kernel::R32(model)))
-                               : nullptr;
-        if (name && std::strcmp(name, "copmidsize") != 0) {
-            ctx.eax = 0;
-            ctx.esp += 4;
-            return;
-        }
-    }
-    __imp__sub_00181120(ctx, base);
-}
+// NO TRAFFIC: removed with the rest of the cheats. The traffic density and
+// the spawn activity hooks (0x22CC0, 0x35A50, 0x181120) are plain
+// trampolines now; the game's own traffic runs exactly as it spawns it.
 
 X86_EXTERN_FUNC(__imp__sub_00116230);
 X86_FUNC(sub_00116230) {

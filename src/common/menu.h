@@ -23,7 +23,7 @@ struct Row {
     int id;  // a bind row's input action
     const char* label;
 };
-// 0 graphics, 1 touch controls, 2 general, 3 mouse and keyboard, 4 controller, 5 credits, 6 cheats (the panel's alone)
+// 0 graphics, 1 touch controls, 2 general, 3 mouse and keyboard, 4 controller, 5 credits
 const Row* Page(int page, size_t* count);
 int PageCount();
 const char* PageName(int page);  // as the panel's tab, untranslated

@@ -31,6 +31,8 @@ struct Options {
     bool fps_temps = true;      // the counter's CPU, GPU and battery temperatures
     uint32_t screen_filter = 0;  // the present's look: 0 none, 1 sharpen, 2 vivid, 3 scanlines, 4 CRT, 5 HDR
     uint32_t anti_aliasing = 0;  // kAaOff, kAaFxaa or kAaSsaa
+    uint32_t upscaling = 0;      // 0 off, 1 FSR: the present upsamples the frame edge-adaptively (native/vulkan.cpp)
+    bool dynamic_resolution = true;  // the render resolution steps down when the frame rate falls short of the cap
     uint32_t aspect_ratio = 0;  // the frame's shape in hundredths (133 is 4:3), 0 the whole screen; common/aspect.h
     bool bloom = true;  // the glow added over the frame, native/vulkan.cpp skips it when off
     bool fog = true;    // the distance fog, native/vulkan.cpp draws without it when off
@@ -49,14 +51,6 @@ struct Options {
     bool texture_packs = true;  // the Mods Loader's texture packs drawn over the game's own, src/game/texture_packs.cpp
     uint32_t texture_resolution = 0;  // the packs' images at most this many texels across, 0 as installed; native/vulkan.cpp
     bool motion_blur = true;   // the blur by speed and the nitrous' radial blur, src/game/game.cpp skips them when off
-    // cheats, src/game/game.cpp's ApplyCheats
-    bool cheat_nos = false;           // the nitrous never runs out
-    bool cheat_speedbreaker = false;  // the speedbreaker never runs out
-    bool cheat_cash = false;          // the career's cash kept at kCheatCash
-    bool cheat_no_police = false;     // no new cops or pursuits
-    bool cheat_unlock_all = false;    // every car, part and race unlocked
-    bool cheat_no_traffic = false;    // no traffic cars, src/game/game.cpp
-    bool cheat_drag_shift = false;    // the gears shift by themselves in drag races, from the next race
     bool skip_movies = false;         // the movies end as they start, src/game/game.cpp
     uint32_t audio_output = 0;  // audio::kOutputAuto, kOutputStereo, kOutputSurround or kOutputMono
     std::string language = "int";  // one of kLanguages
@@ -74,11 +68,9 @@ inline std::atomic<uint32_t> g_focus_pauses{0};  // focus pauses ended so far
 void WaitWhileUnfocused();  // native/game_host.cpp: game thread, before the present
 void WidenAspect();         // src/game/game.cpp: game thread, at each present
 void ApplyGraphicsSwitches();  // src/game/game.cpp: game thread, at each present
-void ApplyCheats();            // src/game/game.cpp: game thread, at each present
 bool Racing();    // src/game/game.cpp, any thread: the game flow is in a race (free roam too), not loading or the front end
 inline std::atomic<bool> g_reset_car{false};  // native/touch.cpp's RESET, taken by ResetCarFrame
 void ResetCarFrame(X86Context& ctx);          // src/game/game.cpp: game thread, at each present
-void DragShiftFrame(X86Context& ctx);   // src/game/game.cpp: game thread, at each present
 void MusicFrame(X86Context& ctx);                 // src/game/game.cpp: game thread, at each present
 void ModCarsFrame(X86Context& ctx);     // src/game/car_mods.cpp: game thread, at each present
 uint32_t ModCarTexture(X86Context& ctx, uint32_t hash);  // src/game/car_mods.cpp: an add-on's name texture, or 0

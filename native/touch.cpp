@@ -456,10 +456,13 @@ bool Hideable(int i) {
     return IsStick(size_t(i)) || !kButtons[size_t(i)].keep;
 }
 
-// where a control sits: its centre as shares of the screen's width and height, its radius in screen heights
+// where a control sits: its centre as shares of the screen's width and height, its radius in screen heights.
+// op is its own opacity in percent of the layout's (0 or 100: the layout's own), a per-control dimming the
+// layout editor's A- and A+ set
 struct Place {
     float x, y, r;
     bool hidden = false;
+    uint8_t op = 0;
 };
 using Layout = std::array<Place, kPlaces>;
 // The layout's places, as the editor's reset puts them: a b x y, black white, lt rt, start back, the settings, the
@@ -467,10 +470,12 @@ using Layout = std::array<Place, kPlaces>;
 // As a mobile racing game: steering arrows under the left thumb, the gas and brake pedals (RT, LT) under the right,
 // Nitrous over the gas, the e-brake over the brake, Speedbreaker and Look Back near them; a small dpad for the menus
 // high on the left, Back, the settings and Start along the top, Black (the camera) in the top right corner, the gear
-// lever (the right stick) low in the middle. No left stick, no other shoulders
+// lever (the right stick) low in the middle. The left stick and WHITE are hidden: the menus page on the dpad, and
+// WHITE has no driving use — but the car select's next/previous screens need it, so it is shown (hide it in the
+// layout editor if you never go there by pad)
 constexpr Layout kRacing = {{
     {0.80f, 0.50f, 0.06f}, {0.92f, 0.38f, 0.068f}, {0.665f, 0.60f, 0.052f}, {0.80f, 0.24f, 0.045f},
-    {0.932f, 0.085f, 0.048f}, {0.068f, 0.085f, 0.048f, true},
+    {0.932f, 0.085f, 0.048f}, {0.068f, 0.185f, 0.048f},
     {0.765f, 0.85f, 0.085f}, {0.915f, 0.74f, 0.17f},
     {0.585f, 0.075f, 0.036f}, {0.415f, 0.075f, 0.036f}, {0.50f, 0.075f, 0.045f},
     {0.07f, 0.28f, 0.038f}, {0.07f, 0.46f, 0.038f}, {0.03f, 0.37f, 0.038f}, {0.11f, 0.37f, 0.038f},
@@ -504,6 +509,7 @@ constexpr uint64_t kBackTapMs = 120;
 // the layout in use, under g_lock
 Layout g_layout = kRacing;
 float g_opacity = 0.85f;
+uint8_t g_draw_op = 0;  // the control being drawn's own opacity, 0: the layout's own (Fade reads it)
 float g_scale = 1.0f;  // every control's size, on top of its own
 // STICK MODE: floating, the left stick's side of the screen the left stick and a drag on the other the right stick
 // from wherever the thumb lands; fixed, each stick where it is drawn alone, so a stray touch elsewhere moves nothing
@@ -853,14 +859,17 @@ void Extent(size_t i, float& hw, float& hh) {
 
 // the editor's bar at the top: Reset, smaller and bigger for the picked control, hide or show it, the race's or the
 // menus' controls to edit, Cancel, Done, in screen shares
-constexpr const char* kBarLabels[] = {"RESET", "-", "+", "HIDE", "MENUS", "CANCEL", "DONE"};
-enum { kBarReset, kBarSmaller, kBarBigger, kBarHide, kBarMenus, kBarCancel, kBarDone, kBarCount };
-constexpr float kBarY = 0.17f, kBarH = 0.09f, kBarW = 0.13f, kBarGap = 0.02f;
-constexpr float kBarSizeW = 0.07f;                       // the - and + buttons
+constexpr const char* kBarLabels[] = {"RESET", "-", "+", "A-", "A+", "HIDE", "MENUS", "CANCEL", "DONE"};
+enum { kBarReset, kBarSmaller, kBarBigger, kBarDim, kBarBright, kBarHide, kBarMenus, kBarCancel, kBarDone,
+       kBarCount };
+constexpr float kBarY = 0.17f, kBarH = 0.09f, kBarW = 0.11f, kBarGap = 0.02f;
+constexpr float kBarSizeW = 0.07f;                       // the -, +, A- and A+ buttons
 constexpr float kMinRadius = 0.02f, kMaxRadius = 0.25f;  // a control's own radius, in screen heights
 constexpr float kSizeStep = 1.1f;                        // a tap on - or +
 
-float BarWidth(int i) { return i == kBarSmaller || i == kBarBigger ? kBarSizeW : kBarW; }
+float BarWidth(int i) {
+    return i == kBarSmaller || i == kBarBigger || i == kBarDim || i == kBarBright ? kBarSizeW : kBarW;
+}
 
 // the bar's button under a point, -1 for none
 int BarAt(float x, float y, float rect[4] = nullptr, int which = -1) {
@@ -1133,7 +1142,19 @@ void EditDown(Finger& f, float x, float y) {
     switch (bar) {
         case kBarReset:
             ResetLayout();
+            break;
+        case kBarDim:
+        case kBarBright: {
+            // the picked control's own opacity, 0 (the layout's) or 10%..90% of it
+            if (g_selected >= 0) {
+                Place& pl = g_layout[size_t(g_selected)];
+                int op = pl.op ? int(pl.op) : 100;
+                op += bar == kBarDim ? -10 : 10;
+                pl.op = op >= 100 ? 0 : uint8_t(std::clamp(op, 10, 100));
+                if (op <= 10) pl.op = 10;  // 10% is the dimmest: never invisible
+            }
             return;
+        }
         case kBarSmaller:
         case kBarBigger:
             if (g_selected >= 0) {
@@ -1603,8 +1624,9 @@ void DrawIcon(const Pen& p, Icon icon) {
     }
 }
 
-// a colour at the layout's opacity
-ImU32 Fade(int r, int g, int b, int a) { return IM_COL32(r, g, b, int(float(a) * g_opacity)); }
+// a colour at the layout's opacity, scaled by the control being drawn (g_draw_op, 1 when whole)
+float DrawOpacity() { return g_draw_op > 0 ? g_opacity * float(g_draw_op) / 100.0f : g_opacity; }
+ImU32 Fade(int r, int g, int b, int a) { return IM_COL32(r, g, b, int(float(a) * DrawOpacity())); }
 
 // the controls' look: dark glass edged in warm parchment, saffron when pressed, the face buttons rimmed in their colour
 struct Rgb {
@@ -1662,6 +1684,7 @@ void DrawStick(ImDrawList* dl, float th, size_t stick) {
     if (hidden && !g_editing) return;
     float opacity = g_opacity;
     if (hidden) g_opacity *= 0.4f;
+    g_draw_op = g_layout[stick].op;
     // at rest in its place, else where the thumb came down
     float r = Radius(stick);
     ImVec2 at(g_layout[stick].x * Width(), g_layout[stick].y * Height());
@@ -1688,6 +1711,7 @@ void DrawStick(ImDrawList* dl, float th, size_t stick) {
         DrawStickShapes(dl, th, at, r, sx, sy, held);
     }
     g_opacity = opacity;
+    g_draw_op = 0;
     if (hidden) {
         float k = r * 0.35f;
         dl->AddLine(ImVec2(at.x - k, at.y - k), ImVec2(at.x + k, at.y + k), IM_COL32(255, 80, 60, 220), th);
@@ -1858,7 +1882,8 @@ void DrawEditorBar(ImDrawList* dl, float th) {
         bool size = i == kBarSmaller || i == kBarBigger;
         // - and + wait for a control to be picked, Hide for one that can be hidden (none of the menus')
         bool hideable = !MenuPreview() && Hideable(g_selected);
-        int alpha = (size && g_selected < 0) || (i == kBarHide && !hideable) ? 90 : 240;
+        bool opac = i == kBarDim || i == kBarBright;  // A- and A+ dim or brighten the picked control
+        int alpha = (size && g_selected < 0) || (opac && g_selected < 0) || (i == kBarHide && !hideable) ? 90 : 240;
         const char* label = i == kBarHide && hideable && g_layout[size_t(g_selected)].hidden ? "SHOW"
                             : i == kBarMenus && MenuPreview()                                ? "RACE"
                                                                                              : kBarLabels[i];
@@ -1900,7 +1925,9 @@ void Draw() {
         bool hidden = !MenuPreview() && g_layout[i].hidden;  // the menus' controls are never hidden
         bool on = !editing && (g_pressed[i] || (b.press == kSteerWheel && g_wheel_held));
         int fade = hidden ? 40 : 100;  // a hidden control shows faint in the editor
+        g_draw_op = g_layout[i].op;  // its own opacity, 0: the layout's own
         DrawControl(dl, i, on, fade, th);
+        g_draw_op = 0;
         if (editing && (int(i) == g_selected || (picked_group >= 0 && MenuGroup(i) == picked_group)))
             DrawOutline(dl, i, IM_COL32(255, 200, 60, 255), th);
         if (editing && hidden) {

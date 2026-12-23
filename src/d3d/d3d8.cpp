@@ -840,9 +840,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
     g_presents++;
     game::WidenAspect();
     game::ApplyGraphicsSwitches();
-    game::ApplyCheats();
     game::ResetCarFrame(ctx);
-    game::DragShiftFrame(ctx);
     game::ModCarsFrame(ctx);
     game::TexturePacksFrame(ctx);
     game::MusicFrame(ctx);
